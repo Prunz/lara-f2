@@ -141,6 +141,7 @@ struct RemoteView: View {
             MarketplaceEnablerSection(mgr: mgr)
             homeSnowSection
             animeClockSection
+            ClockDigitLink()
             gravitySection
             statusBarColorsSection
             islandGlowSection

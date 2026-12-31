@@ -141,6 +141,7 @@ struct EffectsView: View {
 
             homeSnowSection
             animeClockSection
+            ClockDigitLink()
             gravitySection
             statusBarColorsSection
             islandGlowSection
