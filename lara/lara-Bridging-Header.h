@@ -5,6 +5,7 @@
 
 @import UIKit;
 #import <Foundation/Foundation.h>
+#import "Customization/LaraDigitArt.h"
 
 #import "krw_bridge.h"
 #import "libkrw.h"
