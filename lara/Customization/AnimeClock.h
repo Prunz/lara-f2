@@ -2,10 +2,19 @@
 // Artwork is separate from the source license; see fc_artwork_NOTICE.txt.
 #import <ImageIO/ImageIO.h>
 #import "ClockArtwork.h"
+#import "LaraDigitArt.h"
 #import "ClockLayout.h"
 static uint64_t fc_key(RemoteCall*p){return remote_sel(p,"lara.flexclock.session.v1");}
 static unsigned fc_gcd(unsigned a,unsigned b){while(b){unsigned t=a%b;a=b;b=t;}return a;}
 static NSURL*fc_asset(NSString*glyph,BOOL animated){
+    // Custom art is local to the app. Never override punctuation.
+    if (glyph.length == 1) {
+        unichar c = [glyph characterAtIndex:0];
+        if (c >= '0' && c <= '9') {
+            NSURL *custom = LDACustomURL(c - '0');
+            if (custom) return custom;
+        }
+    }
     NSString*name=[NSString stringWithFormat:@"fc_anime_%@_%@",animated?@"a":@"s",glyph];
     NSURL*url=[NSBundle.mainBundle URLForResource:name withExtension:@"gif"];if(url)return url;
     return [NSBundle.mainBundle URLForResource:name withExtension:@"gif" subdirectory:@"Resources/FlexClock"];
