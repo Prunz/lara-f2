@@ -7,25 +7,26 @@
 #include <string.h>
 
 int main(void) {
-    assert(!strcmp(LaraClockPattern(false, false), "HHmm"));
-    assert(!strcmp(LaraClockPattern(false, true), "HHmmss"));
-    assert(!strcmp(LaraClockPattern(true, false), "hhmmHH"));
-    assert(!strcmp(LaraClockPattern(true, true), "hhmmssHH"));
+    assert(!strcmp(LaraClockPattern(false, false), "hhmm"));
+    assert(!strcmp(LaraClockPattern(false, true), "hhmmss"));
+    assert(!strcmp(LaraClockPattern(true, false), "HHmm"));
+    assert(!strcmp(LaraClockPattern(true, true), "HHmmss"));
 
     for (unsigned mode = 0; mode < 4; ++mode) {
-        bool twelve = mode & 1, seconds = mode & 2;
+        bool use24Hour = mode & 1, seconds = mode & 2;
         unsigned digits = seconds ? 6 : 4, colons = seconds ? 2 : 1;
+        assert(strlen(LaraClockPattern(use24Hour, seconds)) == digits);
         for (unsigned width = 280; width <= 440; ++width) {
-            LarpClockLayout row = LarpClockMakeLayout(147.2, width, 0.45, 0.25, seconds, twelve);
-            assert(row.glyphCount == digits + colons + twelve);
+            LarpClockLayout row = LarpClockMakeLayout(147.2, width, 0.45, 0.25, seconds);
+            assert(row.glyphCount == digits + colons);
             assert(row.height > 0 && row.height <= 147.2);
             assert(row.width <= width + 1e-9);
-            double drawn = row.height * ((digits + twelve) * 0.45 + colons * 0.25)
+            double drawn = row.height * (digits * 0.45 + colons * 0.25)
                          + (row.glyphCount - 1) * row.spacing;
             assert(fabs(row.width - drawn) < 1e-9);
         }
     }
-    assert(!LarpClockMakeLayout(92, 0, 1, 1, true, true).height);
+    assert(!LarpClockMakeLayout(92, 0, 1, 1, true).height);
 
     unsigned orb[100];
     for (unsigned i = 0; i < 100; ++i) orb[i] = 20;

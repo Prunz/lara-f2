@@ -1,7 +1,6 @@
 #import "ClockArtwork.h"
 #import "ClockPresentation.h"
 #import <ImageIO/ImageIO.h>
-#import <UIKit/UIKit.h>
 #import <math.h>
 
 CGImageRef LaraClockTintImage(CGImageRef image, double red, double green, double blue) {
@@ -112,25 +111,4 @@ NSArray<NSData *> *LaraClockFrames(NSURL *url, BOOL animated, BOOL custom,
     } @finally {
         CFRelease(source);
     }
-}
-
-NSData *LaraClockPeriodImage(BOOL pm) {
-    // Same transparent canvas proportions as the digits. A fine outline keeps
-    // the small suffix readable on both light and dark wallpapers.
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-    format.scale = 1;
-    CGSize size = CGSizeMake(135, 300);
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
-    return [renderer PNGDataWithActions:^(UIGraphicsImageRendererContext *context) {
-        NSString *label = pm ? @"PM" : @"AM";
-        NSDictionary *style = @{
-            NSFontAttributeName: [UIFont boldSystemFontOfSize:78],
-            NSForegroundColorAttributeName: UIColor.whiteColor,
-            NSStrokeColorAttributeName: [UIColor colorWithWhite:0 alpha:0.75],
-            NSStrokeWidthAttributeName: @(-3)
-        };
-        CGSize text = [label sizeWithAttributes:style];
-        [label drawAtPoint:CGPointMake((size.width-text.width)/2, (size.height-text.height)/2)
-            withAttributes:style];
-    }];
 }

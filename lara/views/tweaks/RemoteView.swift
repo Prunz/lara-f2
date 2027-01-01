@@ -39,7 +39,7 @@ struct RemoteView: View {
     @State private var statusColorsResult = ""
 
     @AppStorage("animeClockAnimated") private var animeClockAnimated = true
-    @AppStorage("animeClock12Hour") private var animeClock12Hour = false
+    @AppStorage("animeClock24Hour") private var animeClock24Hour = false
     @AppStorage("animeClockSeconds") private var animeClockSeconds = false
     @AppStorage("animeClockScale") private var animeClockScale = 1.0
     @AppStorage("animeClockTintEnabled") private var animeClockTintEnabled = false
@@ -581,7 +581,7 @@ struct RemoteView: View {
                 .disabled(running || profileStore.isRunning)
             Group {
                 Toggle(L("Show seconds"), isOn: $animeClockSeconds)
-                Toggle(L("12-hour time (AM/PM)"), isOn: $animeClock12Hour)
+                Toggle(L("24-Hour Time"), isOn: $animeClock24Hour)
                 sliderRow(L("Size"), $animeClockScale, 0.6...1.6, 0.05, "\(Int((animeClockScale * 100).rounded()))%")
                 Toggle(L("Tint characters"), isOn: $animeClockTintEnabled)
                 if animeClockTintEnabled {

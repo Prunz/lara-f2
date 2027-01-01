@@ -11,4 +11,3 @@ NSData *LaraClockPNG(CGImageRef original, NSArray<NSNumber *> *tint);
 NSArray<NSData *> *LaraClockFrames(NSURL *url, BOOL animated, BOOL custom,
                                   NSArray<NSNumber *> *tint, double *aspect,
                                   double *duration, NSString **problem);
-NSData *LaraClockPeriodImage(BOOL pm);

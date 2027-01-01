@@ -329,7 +329,7 @@ final class TweakProfileStore: ObservableObject {
         "cy.nano.minChip", "cy.nano.minQuick", "cy.stage.slots"
     ]
     private static let exportBoolKeys = [
-        "homeSnowFillScreen", "animeClockAnimated", "animeClockSeconds", "animeClock12Hour", "animeClockTintEnabled",
+        "homeSnowFillScreen", "animeClockAnimated", "animeClockSeconds", "animeClock24Hour", "animeClockTintEnabled",
         "nativeIslandGlowKeepVisible", "larpFloatingDockRecent", "larpFloatingDockLibrary",
         "ch_sbc_hide_labels", "ch_sbc_arrange", "ch_sbc_auto_dock", "SnowBoardLiteEnabled",
         "LiveWPEnabled", "cy.flx.pulse", "cy.flx.unlock", "cy.flx.blockMusic",

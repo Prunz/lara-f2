@@ -80,20 +80,18 @@ static BOOL fc_center_row(IGDiagnosticBridge*b,uint64_t overlay,uint64_t row,dou
     }
     return [b readOnMain:remote_getClass(b.proc,"NSLayoutConstraint") selector:"activateConstraints:" argument:constraints]&&!b.failed;
 }
-static BOOL fc_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t app,uint64_t state,uint64_t digits,uint64_t periods,NSArray<NSNumber*>*views){
+static BOOL fc_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t app,uint64_t state,uint64_t digits,bool use24Hour,NSArray<NSNumber*>*views){
     RemoteCall*p=b.proc;uint64_t bytes=RemoteArbCall(p,malloc,256);if(!bytes)return NO;uint8_t zeros[256]={0};[p remote_write:bytes from:zeros size:256];NSUInteger length=256;BOOL freeWhenDone=YES;uint64_t data=0;
     if(!gr_call(b,remote_getClass(p,"NSData"),"dataWithBytesNoCopy:length:freeWhenDone:",@[GR_ARG(bytes),GR_ARG(length),GR_ARG(freeWhenDone)],&data,8)||!data){RemoteArbCall(p,free,bytes);return NO;}ig_put(p,state,"buffer",data);
     uint64_t transaction=remote_getClass(p,"CATransaction");BOOL yes=YES,no=NO;BOOL ok=gm_step(b,seq,transaction,"begin",@[],0)&&gm_step(b,seq,transaction,"setDisableActions:",@[GR_ARG(yes)],0);
-    uint64_t formatter=gr_new(b,"NSDateFormatter","init",@[]),format=ig_string(p,LaraClockPattern(periods != 0, views.count >= 6)),localeId=ig_string(p,"en_US_POSIX"),locale=gr_new(b,"NSLocale","initWithLocaleIdentifier:",@[GR_ARG(localeId)]);ig_release(p,localeId);
+    uint64_t formatter=gr_new(b,"NSDateFormatter","init",@[]),format=ig_string(p,LaraClockPattern(use24Hour, views.count == 6)),localeId=ig_string(p,"en_US_POSIX"),locale=gr_new(b,"NSLocale","initWithLocaleIdentifier:",@[GR_ARG(localeId)]);ig_release(p,localeId);
     [b readOnMain:formatter selector:"setLocale:" argument:locale];[b readOnMain:formatter selector:"setDateFormat:" argument:format];ig_release(p,format);ig_put(p,state,"formatter",formatter);
     ok=ok&&gm_step(b,seq,remote_getClass(p,"NSDate"),"date",@[],bytes);
     uint64_t nilObject=0,string=gm_inv(b,formatter,NULL,"stringFromDate:",@[GR_ARG(nilObject)]);ok=ok&&gm_feed(b,seq,string,bytes,2)&&gm_append(b,seq,string,bytes+8);
     for(NSUInteger i=0;i<views.count&&ok;i++){
-        BOOL suffix = periods && i + 1 == views.count;
-        uint64_t images = suffix ? periods : digits;
-        uint64_t view=views[i].unsignedLongLongValue,context=ig_msg(p,remote_getClass(p,"NSMutableDictionary"),"dictionary",0,0);NSRange range=NSMakeRange(i, suffix ? 2 : 1);NSUInteger zero=0;
+        uint64_t view=views[i].unsignedLongLongValue,context=ig_msg(p,remote_getClass(p,"NSMutableDictionary"),"dictionary",0,0);NSRange range=NSMakeRange(i, 1);NSUInteger zero=0;
         ok=gm_dynamic(b,seq,bytes+8,"NSString","substringWithRange:",@[GR_ARG(range)],bytes+16)&&gm_dynamic(b,seq,bytes+16,"NSString","integerValue",@[],bytes+24);
-        uint64_t select=gm_inv(b,images,NULL,"objectAtIndex:",@[GR_ARG(zero)]);ok=ok&&gm_feed(b,seq,select,bytes+24,2)&&gm_append(b,seq,select,bytes+32)&&gt_store(b,seq,context,"candidate",bytes+32);
+        uint64_t select=gm_inv(b,digits,NULL,"objectAtIndex:",@[GR_ARG(zero)]);ok=ok&&gm_feed(b,seq,select,bytes+24,2)&&gm_append(b,seq,select,bytes+32)&&gt_store(b,seq,context,"candidate",bytes+32);
         ok=ok&&gm_step(b,seq,view,"image",@[],bytes+40)&&gt_store(b,seq,context,"current",bytes+40);
         uint64_t predicate=sl_predicate(b,"current != candidate",0),empty=gt_array(b),change=gt_array(b),choices=gt_array(b);
         ok=ok&&predicate&&sl_argument(b,change,view,"setImage:",bytes+32);
@@ -121,11 +119,10 @@ static BOOL fc_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t app,uint64_t sta
 }
 NSString *lara_flexclock(RemoteCall*proc,bool enabled,bool animated,double height,double offset,NSString*tintHex,bool seconds){
     if (!proc || proc.isBroken) return @"Anime Clock: display connection unavailable. No clock changes made.";
-    BOOL twelveHour = enabled && [NSUserDefaults.standardUserDefaults boolForKey:@"animeClock12Hour"];
+    BOOL use24Hour = [NSUserDefaults.standardUserDefaults boolForKey:@"animeClock24Hour"];
     NSMutableArray<NSArray<NSData *> *> *art = [NSMutableArray array];
     double aspect[11] = {0}, duration[11] = {0};
     LarpClockLayout layout = {0};
-    NSData *am = nil, *pm = nil;
     // Disable must never depend on a valid tint, size, or digit pack. Prepare
     // replacement artwork before touching the currently displayed clock.
     if (enabled) {
@@ -144,13 +141,8 @@ NSString *lara_flexclock(RemoteCall*proc,bool enabled,bool animated,double heigh
             }
             [art addObject:frames];
         }
-        if (twelveHour) {
-            am = LaraClockPeriodImage(NO);
-            pm = LaraClockPeriodImage(YES);
-            if (!am.length || !pm.length) return @"Anime Clock: could not prepare AM/PM.";
-        }
         layout = LarpClockMakeLayout(height, UIScreen.mainScreen.bounds.size.width - 32,
-                                     aspect[0], aspect[10], seconds, twelveHour);
+                                     aspect[0], aspect[10], seconds);
         if (!layout.height) return @"Anime Clock: invalid layout.";
     }
     IGDiagnosticBridge*b=[IGDiagnosticBridge new];b.proc=proc;b.selectors=[NSMutableDictionary dictionary];uint64_t pool=ig_msg(proc,ig_msg(proc,remote_getClass(proc,"NSAutoreleasePool"),"alloc",0,0),"init",0,0);b.operations=ig_msg(proc,ig_msg(proc,remote_getClass(proc,"NSMutableArray"),"alloc",0,0),"init",0,0);BOOL installing=NO;
@@ -162,7 +154,7 @@ NSString *lara_flexclock(RemoteCall*proc,bool enabled,bool animated,double heigh
             return @"Anime Clock removed; native time rendering restored. Date was unchanged.";
         }
         if(!remote_getClass(proc,"CSProminentDisplayView")||!remote_getClass(proc,"CSProminentTimeView"))return @"Anime Clock: native clock classes unavailable.";
-        uint64_t digits = gt_array(b), colon = 0, periods = 0, morning = 0;
+        uint64_t digits = gt_array(b), colon = 0;
         if (!digits) return @"Anime Clock: could not allocate digits.";
         for (unsigned i = 0; i < 11; i++) {
             NSString *problem = nil;
@@ -175,29 +167,17 @@ NSString *lara_flexclock(RemoteCall*proc,bool enabled,bool animated,double heigh
             else colon = image;
         }
         if ([b send:digits selector:"count" a:0 b:0 c:0] != 10) return @"Anime Clock: incomplete digit set.";
-        if (twelveHour) {
-            periods = gt_array(b);
-            morning = fc_prepared_png_image(b, am);
-            uint64_t evening = fc_prepared_png_image(b, pm);
-            if (!periods || !morning || !evening || b.failed) return @"Anime Clock: could not load AM/PM.";
-            for (unsigned hour = 0; hour < 24; ++hour) {
-                [b send:periods selector:"addObject:" a:(hour < 12 ? morning : evening) b:0 c:0];
-            }
-            if ([b send:periods selector:"count" a:0 b:0 c:0] != 24) return @"Anime Clock: incomplete AM/PM set.";
-        }
         uint64_t state=ig_msg(proc,remote_getClass(proc,"NSMutableDictionary"),"dictionary",0,0),overlay=gr_new(b,"UIView","init",@[]),row=gr_new(b,"UIView","init",@[]),seen=ig_msg(proc,remote_getClass(proc,"NSHashTable"),"weakObjectsHashTable",0,0);
         if(!state||!overlay||!row||!seen||b.failed)return @"Anime Clock: view allocation failed.";
         ig_put(proc,state,"overlay",overlay);ig_put(proc,state,"seen",seen);ig_put(proc,state,"digits",digits);ig_put(proc,state,"colon",colon);
-        if (periods) ig_put(proc, state, "periods", periods);
         gr_values(b,overlay,@{@"hidden":@YES,@"userInteractionEnabled":@NO,@"clipsToBounds":@NO});gr_values(b,row,@{@"userInteractionEnabled":@NO});[b readOnMain:overlay selector:"addSubview:" argument:row];
         height=layout.height;
         NSMutableArray<NSNumber*>*views=[NSMutableArray array];double x=0,spacing=layout.spacing;
         for(unsigned i=0;i<layout.glyphCount;i++){
             BOOL isColon = i == 2 || (seconds && i == 5);
-            BOOL suffix = twelveHour && i + 1 == layout.glyphCount;
-            uint64_t first = suffix ? morning : isColon ? colon : [b send:digits selector:"objectAtIndex:" a:0 b:0 c:0];
+            uint64_t first = isColon ? colon : [b send:digits selector:"objectAtIndex:" a:0 b:0 c:0];
             uint64_t view = gr_new(b,"UIImageView","initWithImage:",@[GR_ARG(first)]);
-            double width = height * (suffix ? 0.45 : aspect[isColon ? 10 : 0]);
+            double width = height * aspect[isColon ? 10 : 0];
             CGRect frame = CGRectMake(x, 0, width, height);
             if(!view||!gr_call(b,view,"setFrame:",@[GR_ARG(frame)],NULL,0))return @"Anime Clock: glyph view failed.";
             gr_values(b,view,@{@"contentMode":@1,@"userInteractionEnabled":@NO});uint64_t layer=[b readOnMain:view selector:"layer" argument:0],nearest=ig_string(proc,"nearest");[b readOnMain:layer selector:"setMagnificationFilter:" argument:nearest];[b readOnMain:layer selector:"setMinificationFilter:" argument:nearest];ig_release(proc,nearest);
@@ -207,7 +187,7 @@ NSString *lara_flexclock(RemoteCall*proc,bool enabled,bool animated,double heigh
         uint64_t path=ig_string(proc,"opacity"),hold=ig_msg(proc,remote_getClass(proc,"CABasicAnimation"),"animationWithKeyPath:",path,0);ig_release(proc,path);
         uint64_t settings=ig_msg(proc,remote_getClass(proc,"NSMutableDictionary"),"dictionary",0,0),fill=ig_string(proc,"both");ig_put(proc,settings,"fromValue",ig_number(proc,0));ig_put(proc,settings,"toValue",ig_number(proc,0));ig_put(proc,settings,"duration",ig_number(proc,1));ig_put(proc,settings,"speed",ig_number(proc,0));ig_put(proc,settings,"timeOffset",ig_number(proc,0.5));ig_put(proc,settings,"removedOnCompletion",ig_number(proc,0));ig_put(proc,settings,"fillMode",fill);ig_release(proc,fill);
         [b readOnMain:hold selector:"setValuesForKeysWithDictionary:" argument:settings];ig_put(proc,state,"hold",hold);
-        uint64_t seq=gt_array(b);ig_put(proc,state,"sequence",seq);if(!fc_build(b,seq,app,state,digits,periods,views)||b.failed)return [NSString stringWithFormat:@"Anime Clock: native update sequence failed (%@).",b.failureReason?:@"signature/layout"];
+        uint64_t seq=gt_array(b);ig_put(proc,state,"sequence",seq);if(!fc_build(b,seq,app,state,digits,use24Hour,views)||b.failed)return [NSString stringWithFormat:@"Anime Clock: native update sequence failed (%@).",b.failureReason?:@"signature/layout"];
         // Only replace a working clock once the entire new row is ready.
         if (!fc_stop(b, app) || b.failed || proc.isBroken) return @"Anime Clock: could not remove the current clock.";
         RemoteArbCall(proc,objc_setAssociatedObject,app,fc_key(proc),state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);installing=YES;

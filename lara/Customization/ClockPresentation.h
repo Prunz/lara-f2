@@ -3,11 +3,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Use fixed-width digits. A final 00...23 field selects the AM/PM image
-// from the same timestamp, even on the tick crossing noon or midnight.
-static inline const char *LaraClockPattern(bool twelveHour, bool seconds) {
-    if (twelveHour) return seconds ? "hhmmssHH" : "hhmmHH";
-    return seconds ? "HHmmss" : "HHmm";
+// The image row takes exactly four or six decimal digits in either mode.
+static inline const char *LaraClockPattern(bool use24Hour, bool seconds) {
+    if (use24Hour) return seconds ? "HHmmss" : "HHmm";
+    return seconds ? "hhmmss" : "hhmm";
 }
 
 enum { LaraClockMaxFrames = 128, LaraClockMaxSlots = 400, LaraClockCustomBudget = 20 };
