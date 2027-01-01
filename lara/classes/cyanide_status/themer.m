@@ -2652,46 +2652,6 @@ bool themer_repaint_visible_theme_views_in_session(void)
     return applied > 0;
 }
 
-// Cached remote images belong to the theme bytes they were built from. When a
-// different theme is applied while the tweak stays enabled, release and drop
-// every entry whose bytes changed or that the new theme no longer has, so a
-// cache hit can never show the previous theme's image (review F-11). Entries
-// whose bytes are identical are kept, so re-applying the same theme is
-// unchanged. Grafted models/shared caches hold their own retains.
-static int themer_drop_stale_cache_entries(NSDictionary<NSString *, NSData *> *previous,
-                                           NSDictionary<NSString *, NSData *> *next)
-{
-    int kept = 0;
-    int dropped = 0;
-    for (int i = 0; i < gThemerCacheCount; i++) {
-        ThemerEntry *e = &gThemerCache[i];
-        NSString *key = e->bundle[0] ? [NSString stringWithUTF8String:e->bundle] : nil;
-        NSData *oldBytes = key ? previous[key] : nil;
-        NSData *newBytes = key ? next[key] : nil;
-        if (oldBytes && newBytes && [oldBytes isEqualToData:newBytes]) {
-            if (kept != i) gThemerCache[kept] = *e;
-            kept++;
-            continue;
-        }
-        // Drop cached UIKit images/data on SpringBoard's main thread so a
-        // stale entry that is not referenced by any overlay cannot deallocate
-        // UIKit objects on the synthetic worker.
-        if (r_is_objc_ptr(e->image))
-            r_msg2_main(e->image, "release", 0, 0, 0, 0);
-        if (r_is_objc_ptr(e->dataSource))
-            r_msg2_main(e->dataSource, "release", 0, 0, 0, 0);
-        dropped++;
-    }
-    for (int i = kept; i < gThemerCacheCount; i++) {
-        gThemerCache[i].image = 0;
-        gThemerCache[i].dataSource = 0;
-        gThemerCache[i].iconServicesSeeded = false;
-        gThemerCache[i].bundle[0] = '\0';
-    }
-    gThemerCacheCount = kept;
-    return dropped;
-}
-
 // Revert a model icon grafted by themer_graft_icon_model back to its original
 // class and drop the associated theme images. Only touches icons whose class is
 // one of our CNDThemed* subclasses.
@@ -2750,29 +2710,6 @@ static bool themer_unthem_model_icon(const char *bundle)
     return true;
 }
 
-// Bundles themed by the previous theme but absent from the new one.
-static void themer_unthem_removed_bundles(NSDictionary<NSString *, NSData *> *previous,
-                                          NSDictionary<NSString *, NSData *> *next)
-{
-    if (previous.count == 0) return;
-    NSUInteger removed = 0;
-    NSUInteger reverted = 0;
-    for (NSString *key in previous) {
-        if (next[key]) continue;
-        removed++;
-        if (reverted >= kThemerBulkModelGraftCap) continue;
-        const char *bundle = key.UTF8String;
-        if (bundle && bundle[0] && themer_unthem_model_icon(bundle)) reverted++;
-    }
-    if (removed == 0) return;
-    printf("[THEMER] previous theme bundles not in new theme=%lu reverted=%lu\n",
-           (unsigned long)removed, (unsigned long)reverted);
-    if (reverted < removed) {
-        printf("[THEMER] %lu icons keep the previous theme until respring\n",
-               (unsigned long)(removed - reverted));
-    }
-}
-
 static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *> *imageDataByBundle)
 {
     if (!themer_sync_current_session()) {
@@ -2824,20 +2761,33 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
         return false;
     }
 
-    // The apply can proceed: commit the new theme now.
-    NSDictionary<NSString *, NSData *> *previousData = gThemerActiveThemeDataByBundle;
+    // Both manual apply and Phase 2 arrive here after session validation.
+    // Reused views can still carry overlays even when the PNG bytes match.
+    // Restore once before replacing any live or partially cleaned theme.
+    if (gThemerActiveThemeDataByBundle != nil || gThemerCacheCount > 0) {
+        themer_release_list_views(lvs, nlv);
+        r_settle_us(prevSettle);
+        printf("[THEMER] restoring stock before reapply (cached=%d)\n", gThemerCacheCount);
+        if (!themer_stop_in_session() || !themer_sync_current_session()) {
+            printf("[THEMER] reapply cancelled during cleanup or session validation\n");
+            return false;
+        }
+        // Stop clears the session bookkeeping and may invalidate the old views.
+        prevSettle = r_settle_us(kThemerApplySettleUS);
+        nlv = themer_collect_list_views(listViewCls, lvs, LV_CAP);
+        if (nlv == 0) {
+            printf("[THEMER] no visible lists after restore; leaving stock icons\n");
+            r_settle_us(prevSettle);
+            return false;
+        }
+    }
     gThemerActiveThemeDataByBundle = [imageDataByBundle copy];
-    int staleDropped = themer_drop_stale_cache_entries(previousData, imageDataByBundle);
-    printf("[THEMER] apply data entries=%lu cacheCarried=%d staleDropped=%d\n",
-           (unsigned long)imageDataByBundle.count, gThemerCacheCount, staleDropped);
-    fflush(stdout);
     if (!gThemerVisiblePolicyLogged) {
         gThemerVisiblePolicyLogged = true;
         printf("[THEMER] visible push policy iosMajor=%d legacyVisible=%d\n",
                themer_host_ios_major(),
                themer_needs_visible_push(NULL));
     }
-    themer_unthem_removed_bundles(previousData, imageDataByBundle);
     themer_reset_icon_bundle_cache();
 
     // Resolve the shared icon-image cache + appearances once so the model pass

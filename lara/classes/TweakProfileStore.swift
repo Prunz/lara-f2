@@ -1938,11 +1938,14 @@ final class TweakProfileStore: ObservableObject {
                 defer { ch_remote_end_operation() }
                 ch_remote_set_session(proc)
                 let cyProc = Unmanaged.passUnretained(proc).toOpaque()
-                self.revertLiveTweaksLocked(snapshot: snapshot, proc: proc, cyProc: cyProc, sblWasActive: sblWasActive, liveWPWasActive: liveWPWasActive)
+                let iconsRestored = self.revertLiveTweaksLocked(snapshot: snapshot, proc: proc, cyProc: cyProc, sblWasActive: sblWasActive, liveWPWasActive: liveWPWasActive)
                 if snapshot.hideIconLabelsEnabled || snapshot.homeGridEnabled || snapshot.dockColumnsEnabled || snapshot.upsideDownEnabled {
                     needsRespring = true
                 }
-                results.append(TweakBatchResult(name: "Live SpringBoard Tweaks", status: .restored, detail: "Paused (profile kept)"))
+                if !iconsRestored { needsRespring = true }
+                results.append(TweakBatchResult(name: "Live SpringBoard Tweaks",
+                                               status: iconsRestored ? .restored : .failed,
+                                               detail: iconsRestored ? "Paused (profile kept)" : "SnowBoard Lite cleanup incomplete. Retry Restore Stock Icons."))
             } else {
                 results.append(TweakBatchResult(name: "Live SpringBoard Tweaks", status: .skipped, detail: "Needs RC"))
             }
@@ -2032,12 +2035,17 @@ final class TweakProfileStore: ObservableObject {
                 defer { ch_remote_end_operation() }
                 ch_remote_set_session(proc)
                 let cyProc = Unmanaged.passUnretained(proc).toOpaque()
-                self.revertLiveTweaksLocked(snapshot: snapshot, proc: proc, cyProc: cyProc, sblWasActive: sblWasActive, liveWPWasActive: liveWPWasActive)
+                let iconsRestored = self.revertLiveTweaksLocked(snapshot: snapshot, proc: proc, cyProc: cyProc, sblWasActive: sblWasActive, liveWPWasActive: liveWPWasActive)
                 if snapshot.lockScreenDurationEnabled { _ = ch_clear_lockscreen_duration() }
                 if snapshot.hideIconLabelsEnabled || snapshot.homeGridEnabled || snapshot.dockColumnsEnabled || snapshot.upsideDownEnabled {
                     needsRespring = true
                 }
-                report("SpringBoard Effects", .restored, "Live patches reverted")
+                if !iconsRestored { needsRespring = true }
+                report("SpringBoard Effects", iconsRestored ? .restored : .failed,
+                       iconsRestored ? "Live patches reverted" : "SnowBoard Lite cleanup incomplete. Retry Restore Stock Icons.")
+            } else if sblWasActive {
+                needsRespring = true
+                report("SnowBoard Lite", .skipped, "Stock icons could not be restored without RemoteCall.")
             }
 
             if pcWasActive {
@@ -2471,7 +2479,7 @@ final class TweakProfileStore: ObservableObject {
 
     // MARK: - Private Helpers
 
-    private func revertLiveTweaksLocked(snapshot: TweakProfile, proc: RemoteCall, cyProc: UnsafeMutableRawPointer, sblWasActive: Bool, liveWPWasActive: Bool) {
+    private func revertLiveTweaksLocked(snapshot: TweakProfile, proc: RemoteCall, cyProc: UnsafeMutableRawPointer, sblWasActive: Bool, liveWPWasActive: Bool) -> Bool {
         if snapshot.snowEnabled { _ = lara_home_snow(proc, false, 20, 4, 55, true) }
         if snapshot.animeClockEnabled { _ = lara_flexclock(proc, false, true, 92, 0, nil, false) }
         if snapshot.gravityShakeEnabled { _ = lara_live_gravity(proc, false, 1.0, 0.35) }
@@ -2493,7 +2501,7 @@ final class TweakProfileStore: ObservableObject {
         if snapshot.sbCustomizerExtrasEnabled { _ = ch_sbcustomizer_restore_home_labels() }
         if snapshot.switcherAutoCloseEnabled { _ = ch_autoclose_stop() }
 
-        if sblWasActive { _ = cy_sbl_stop(cyProc) }
+        let iconsRestored = !sblWasActive || cy_sbl_stop(cyProc)
         if liveWPWasActive { _ = cy_livewp_stop(cyProc) }
         if cylinderActive { _ = CylinderSpringBoardBridge.removeLive() }
         if snapshot.dynamicStageEnabled {
@@ -2517,6 +2525,7 @@ final class TweakProfileStore: ObservableObject {
         if extras.contains("nsBar") { _ = cy_nsbar_stop(cyProc) }
         if extras.contains("niceBar") { _ = cy_nicebarlite_stop(cyProc) }
         if extras.contains("axonLite") { _ = ch_axonlite_stop() }
+        return iconsRestored
     }
 
     private func fileBackupEntry(_ kind: BackupKind, urls: [URL], canRestore: Bool) -> BackupEntry {
