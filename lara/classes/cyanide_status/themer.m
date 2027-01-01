@@ -22,6 +22,7 @@ typedef struct {
     uint64_t image;      // retained SB UIImage*
     uint64_t dataSource; // retained SB helper from earlier model experiments
     bool iconServicesSeeded;
+    bool modelThemed;
 } ThemerEntry;
 
 typedef struct {
@@ -284,6 +285,7 @@ static bool themer_cache_image(const char *bundle, uint64_t image)
     e->image = image;
     e->dataSource = 0;
     e->iconServicesSeeded = false;
+    e->modelThemed = false;
     return true;
 }
 
@@ -1807,6 +1809,26 @@ static int themer_push_image(uint64_t iconView, uint64_t image)
     return rung;
 }
 
+// A folder can reuse the same physical icon view for a different app.
+// An ordinary icon already supplied by its model must not leave a second
+// image on that view. Keep the fallback for misses and live renderers.
+static bool themer_render_visible_app(uint64_t view, uint64_t image,
+                                      const char *bundle, bool dynamic)
+{
+    if (!r_is_objc_ptr(themer_application_icon_for_iconview(view))) {
+        themer_clear_dynamic_overlay(view);
+        return false;
+    }
+    ThemerEntry *entry = themer_lookup_entry(bundle);
+    if (entry && entry->modelThemed && !dynamic) {
+        bool error = false;
+        themer_clear_dynamic_overlay_checked(view, &error);
+        return !error;
+    }
+    return themer_pin_dynamic_overlay(view, image, bundle);
+}
+
+
 static int themer_iter_iconviews(uint64_t listView,
                                  NSDictionary<NSString *, NSData *> *dataByBundle,
                                  uint64_t iconViewCls,
@@ -1915,18 +1937,7 @@ static int themer_iter_iconviews(uint64_t listView,
             }
         }
         if (!themer_use_model_path()) {
-            // iOS 27 safe path: only a masked UIImageView overlay on top of the
-            // existing icon image view. No SBIconView override, icon model
-            // subclassing, IconServices seeding or shared icon-cache writes.
-            // Restrict to real application icons so widgets/folders that share
-            // a bundle identifier are never covered by an app icon image.
-            if (!r_is_objc_ptr(themer_application_icon_for_iconview(v))) {
-                themer_clear_dynamic_overlay(v);
-                if (misses) (*misses)++;
-                continue;
-            }
-            bool pinned = themer_pin_dynamic_overlay(v, image, bundle);
-            if (pinned) {
+            if (themer_render_visible_app(v, image, bundle, dynamicOverlay)) {
                 applied++;
                 if (rungHits) rungHits[0]++;
             } else if (misses) {
@@ -2043,14 +2054,8 @@ static int themer_repaint_cached_iconviews(uint64_t listView,
         }
 
         if (!themer_use_model_path()) {
-            // iOS 27 overlay-only policy: repaint via masked UIImageView
-            // overlay only, never touching overrideImage or cache setters.
-            if (!r_is_objc_ptr(themer_application_icon_for_iconview(v))) {
-                themer_clear_dynamic_overlay(v);
-                if (misses) (*misses)++;
-                continue;
-            }
-            if (themer_pin_dynamic_overlay(v, image, bundle)) {
+            if (themer_render_visible_app(v, image, bundle,
+                                          themer_should_pin_dynamic_overlay(bundle, v))) {
                 applied++;
                 if (rungHits) rungHits[0]++;
             } else if (misses) {
@@ -2348,6 +2353,7 @@ static int themer_graft_icon_models_for_theme(NSDictionary<NSString *, NSData *>
         bool changed = false;
         if (entry && themer_graft_icon_model(icon, image, entry, 0, &changed)) {
             (void)themer_notify_icon_image_changed(icon);
+            entry->modelThemed = true;
             grafted++;
             // Populate the shared SBHIconImageCache for this icon (both
             // appearances) so off-screen pages render themed on first display,
@@ -2889,7 +2895,7 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
            (unsigned long long)(elapsedUS / 1000ULL),
            kThemerApplySettleUS, broken ? 1 : 0);
     fflush(stdout);
-    return applied > 0 && !broken;
+    return (applied > 0 || modelGrafted > 0) && !broken;
 }
 
 bool themer_apply_data_in_session(NSDictionary<NSString *, NSData *> *imageDataByBundle)
@@ -3130,6 +3136,7 @@ bool themer_stop_in_session(void)
         gThemerCache[i].image = 0;
         gThemerCache[i].dataSource = 0;
         gThemerCache[i].iconServicesSeeded = false;
+        gThemerCache[i].modelThemed = false;
         gThemerCache[i].bundle[0] = '\0';
     }
     gThemerCacheCount = kept;
@@ -3162,6 +3169,7 @@ void themer_forget_remote_state(void)
         gThemerCache[i].image = 0;
         gThemerCache[i].dataSource = 0;
         gThemerCache[i].iconServicesSeeded = false;
+        gThemerCache[i].modelThemed = false;
         gThemerCache[i].bundle[0] = '\0';
     }
     gThemerCacheCount = 0;
