@@ -25,12 +25,14 @@ struct EffectsView: View {
     @State private var statusColorsResult = ""
 
     @AppStorage("animeClockAnimated") private var animeClockAnimated = true
+    @AppStorage("animeClock12Hour") private var animeClock12Hour = false
     @AppStorage("animeClockSeconds") private var animeClockSeconds = false
     @AppStorage("animeClockScale") private var animeClockScale = 1.0
     @AppStorage("animeClockTintEnabled") private var animeClockTintEnabled = false
     @AppStorage("animeClockTintHex") private var animeClockTintHex = "#FF9500"
     @AppStorage("animeClockOffset") private var animeClockOffset = 0.0
     @State private var animeClockResult = ""
+    @State private var enablingClock = false
 
     @AppStorage("homeSnowDensity") private var homeSnowDensity = 20.0
     @AppStorage("homeSnowSize") private var homeSnowSize = 4.0
@@ -55,10 +57,24 @@ struct EffectsView: View {
     }
     private var clockOn: Binding<Bool> {
         Binding(
-            get: { profileStore.profile.animeClockEnabled },
-            set: { v in profileStore.update { $0.animeClockEnabled = v }; applyAnimeClock(enabled: v) }
+            get: { enablingClock || profileStore.profile.animeClockEnabled },
+            set: { enabled in
+                if enabled {
+                    guard mgr.rcready, !running else { return }
+                    // Persist the first enable only after the clock is installed.
+                    enablingClock = true
+                } else {
+                    profileStore.update { $0.animeClockEnabled = false }
+                    guard mgr.rcready, mgr.sbProc?.isBroken == false else {
+                        animeClockResult = "Saved as off. If the old clock is still visible, it will clear on respring."
+                        return
+                    }
+                }
+                applyAnimeClock(enabled: enabled)
+            }
         )
     }
+
     private var colorsOn: Binding<Bool> {
         Binding(
             get: { profileStore.profile.statusBarColorsEnabled },
@@ -141,7 +157,6 @@ struct EffectsView: View {
 
             homeSnowSection
             animeClockSection
-            ClockDigitLink()
             gravitySection
             statusBarColorsSection
             islandGlowSection
@@ -188,25 +203,32 @@ struct EffectsView: View {
     private var animeClockSection: some View {
         Section {
             Toggle(L("Anime clock on"), isOn: clockOn)
+                .disabled(running || profileStore.isRunning || (!mgr.rcready && !profileStore.profile.animeClockEnabled))
             Toggle(L("Animated characters"), isOn: $animeClockAnimated)
-            Toggle(L("Show seconds"), isOn: $animeClockSeconds)
-            sliderRow(L("Size"), $animeClockScale, 0.6...1.6, 0.05, "\(Int((animeClockScale * 100).rounded()))%")
-            Toggle(L("Tint characters"), isOn: $animeClockTintEnabled)
-            if animeClockTintEnabled {
-                ColorPicker(L("Tint color"), selection: colorBinding($animeClockTintHex), supportsOpacity: false)
+                .disabled(!mgr.rcready || running || profileStore.isRunning)
+            ClockDigitLink()
+                .disabled(running || profileStore.isRunning)
+            Group {
+                Toggle(L("Show seconds"), isOn: $animeClockSeconds)
+                Toggle(L("12-hour time (AM/PM)"), isOn: $animeClock12Hour)
+                sliderRow(L("Size"), $animeClockScale, 0.6...1.6, 0.05, "\(Int((animeClockScale * 100).rounded()))%")
+                Toggle(L("Tint characters"), isOn: $animeClockTintEnabled)
+                if animeClockTintEnabled {
+                    ColorPicker(L("Tint color"), selection: colorBinding($animeClockTintHex), supportsOpacity: false)
+                }
+                sliderRow(L("Vertical offset"), $animeClockOffset, -100...140, 2, "\(Int(animeClockOffset)) pt")
+                if profileStore.profile.animeClockEnabled {
+                    Button(L("Apply changes")) { applyAnimeClock(enabled: true) }
+                }
+                if !animeClockResult.isEmpty { Text(animeClockResult).font(.footnote).textSelection(.enabled) }
             }
-            sliderRow(L("Vertical offset"), $animeClockOffset, -100...140, 2, "\(Int(animeClockOffset)) pt")
-            if profileStore.profile.animeClockEnabled {
-                Button(L("Apply changes")) { applyAnimeClock(enabled: true) }
-            }
-            if !animeClockResult.isEmpty { Text(animeClockResult).font(.footnote).textSelection(.enabled) }
+            .disabled(!mgr.rcready || running || profileStore.isRunning)
         } header: {
             HeaderLabel(text: "Anime Clock", icon: "clock")
         } footer: {
             Text(L("Animated lock-screen characters with optional seconds and adjustable size, position, and tint."))
         }
         .laraCardRow()
-        .disabled(!mgr.rcready || running)
     }
 
     private var gravitySection: some View {
@@ -341,10 +363,17 @@ struct EffectsView: View {
     private func applyAnimeClock(enabled: Bool) {
         let height = 92.0 * animeClockScale
         let tint: String? = animeClockTintEnabled ? animeClockTintHex : nil
+        let animated = animeClockAnimated, seconds = animeClockSeconds, offset = animeClockOffset
         run(enabled ? "Anime Clock" : "Restore Clock") {
-            lara_flexclock(mgr.sbProc, enabled, animeClockAnimated, height, animeClockOffset, tint, animeClockSeconds) ?? "Anime Clock: failed to apply."
+            lara_flexclock(mgr.sbProc, enabled, animated, height, offset, tint, seconds) ?? "Anime Clock: failed to apply."
         } onComplete: { result in
-            animeClockResult = isFailure(result) ? "Could not update the clock." : enabled ? "Clock applied." : "Stock clock restored."
+            if isFailure(result) {
+                animeClockResult = enabled ? result : "Saved as off. " + result
+            } else {
+                if enabled { profileStore.update { $0.animeClockEnabled = true } }
+                animeClockResult = enabled ? "Clock applied." : "Stock clock restored."
+            }
+            enablingClock = false
         }
     }
 
@@ -387,6 +416,7 @@ struct EffectsView: View {
 
     private func isFailure(_ result: String) -> Bool {
         let lower = result.lowercased()
+        if lower.hasPrefix("anime clock:") { return true }
         return lower.contains("failed") || lower.contains("-> -1") || lower.contains("could not")
     }
 }

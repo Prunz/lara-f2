@@ -141,7 +141,7 @@ static NSString *normalize(NSURL *input, NSURL *folder, NSInteger d) {
 // ZIP entries are unpacked by the project's bounded, path-checked extractor.
 static NSString *readPack(NSURL *archive, NSURL *temp, NSMutableDictionary<NSNumber *,NSURL *> *input) {
     if (![archive.pathExtension.lowercaseString isEqualToString:@"zip"]) return @"Select a ZIP archive.";
-    if (!validSize(archive,32*1024*1024)) return @"Choose a ZIP up to 32 MiB.";
+    if (!validSize(archive,48*1024*1024)) return @"Choose a ZIP up to 48 MiB.";
     NSError *err=nil;
     if (!SBLExtractArchiveToDirectory(archive,temp.path,&err))
         return err.localizedDescription ?: @"Could not extract the ZIP.";

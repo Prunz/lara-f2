@@ -5,16 +5,11 @@ import UniformTypeIdentifiers
 
 struct ClockDigitLink: View {
     var body: some View {
-        Section {
-            NavigationLink {
-                ClockDigitEditor()
-            } label: {
-                Label("Customize clock digits", systemImage: "photo.stack")
-            }
-        } footer: {
-            Text("Use your own still images and GIFs for 0–9. Return to Anime Clock to apply.")
+        NavigationLink {
+            ClockDigitEditor()
+        } label: {
+            Label("Customize clock digits", systemImage: "photo.stack")
         }
-        .laraCardRow()
     }
 }
 

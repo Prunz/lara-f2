@@ -329,7 +329,7 @@ final class TweakProfileStore: ObservableObject {
         "cy.nano.minChip", "cy.nano.minQuick", "cy.stage.slots"
     ]
     private static let exportBoolKeys = [
-        "homeSnowFillScreen", "animeClockAnimated", "animeClockSeconds", "animeClockTintEnabled",
+        "homeSnowFillScreen", "animeClockAnimated", "animeClockSeconds", "animeClock12Hour", "animeClockTintEnabled",
         "nativeIslandGlowKeepVisible", "larpFloatingDockRecent", "larpFloatingDockLibrary",
         "ch_sbc_hide_labels", "ch_sbc_arrange", "ch_sbc_auto_dock", "SnowBoardLiteEnabled",
         "LiveWPEnabled", "cy.flx.pulse", "cy.flx.unlock", "cy.flx.blockMusic",
@@ -1435,7 +1435,6 @@ final class TweakProfileStore: ObservableObject {
                 // ---- Phase 2, Tier C: Live SpringBoard / RemoteCall Tweaks ----
                 let rcFlags: [(Bool, String, String)] = [
                     (snapshot.snowEnabled, "snow", "Home Screen Snow"),
-                    (snapshot.animeClockEnabled, "animeClock", "Anime Clock"),
                     (snapshot.gravityShakeEnabled, "gravity", "Gravity Shake Toggle"),
                     (snapshot.statusBarColorsEnabled, "statusBarColors", "Status Bar Colors"),
                     (snapshot.islandGlowEnabled, "islandGlow", "Dynamic Island Glow"),
@@ -1479,18 +1478,6 @@ final class TweakProfileStore: ObservableObject {
                                 let sp = self.defaultsDouble("homeSnowSpeed", fallback: 55)
                                 let fill = self.defaults.object(forKey: "homeSnowFillScreen") as? Bool ?? true
                                 let msg = lara_home_snow(proc, true, d, s, sp, fill) ?? "No result"
-                                return (!self.isRemoteCallFailure(msg) ? .applied : .failed, msg)
-                            }
-                        }
-                        if snapshot.animeClockEnabled {
-                            guarded("animeClock", "Anime Clock") {
-                                let anim = self.defaults.object(forKey: "animeClockAnimated") as? Bool ?? true
-                                let secs = self.defaults.bool(forKey: "animeClockSeconds")
-                                let scale = self.defaultsDouble("animeClockScale", fallback: 1.0)
-                                let tintOn = self.defaults.bool(forKey: "animeClockTintEnabled")
-                                let tintHex = tintOn ? (self.defaults.string(forKey: "animeClockTintHex") ?? "#FF9500") : nil
-                                let offset = self.defaultsDouble("animeClockOffset", fallback: 0.0)
-                                let msg = lara_flexclock(proc, true, anim, 92.0 * scale, offset, tintHex, secs) ?? "No result"
                                 return (!self.isRemoteCallFailure(msg) ? .applied : .failed, msg)
                             }
                         }
@@ -1869,6 +1856,28 @@ final class TweakProfileStore: ObservableObject {
                         }
                     } else {
                         report("Powercuff", .skipped, "Needs Exploit")
+                    }
+                }
+
+                // Keep image-heavy clock work last, including after extras and scripts.
+                // A failed clock must not prevent earlier items from being reported.
+                if snapshot.animeClockEnabled {
+                    if canUseRC, mgr.lifecycleGeneration == generation, mgr.rcready,
+                       !mgr.appInBackground, !mgr.lifecycleTeardownInFlight, !mgr.backgroundSuspendInFlight,
+                       let proc = mgr.sbProc, !proc.isBroken, ch_remote_begin_operation() {
+                        defer { ch_remote_end_operation() }
+                        guarded("animeClock", "Anime Clock") {
+                            let anim = self.defaults.object(forKey: "animeClockAnimated") as? Bool ?? true
+                            let secs = self.defaults.bool(forKey: "animeClockSeconds")
+                            let scale = self.defaultsDouble("animeClockScale", fallback: 1.0)
+                            let tintOn = self.defaults.bool(forKey: "animeClockTintEnabled")
+                            let tintHex = tintOn ? (self.defaults.string(forKey: "animeClockTintHex") ?? "#FF9500") : nil
+                            let offset = self.defaultsDouble("animeClockOffset", fallback: 0.0)
+                            let msg = lara_flexclock(proc, true, anim, 92.0 * scale, offset, tintHex, secs) ?? "Anime Clock: no result."
+                            return (!self.isRemoteCallFailure(msg) ? .applied : .failed, msg)
+                        }
+                    } else {
+                        report("Anime Clock", .skipped, "Clock unavailable. Try Apply changes when the app is ready.")
                     }
                 }
             }
