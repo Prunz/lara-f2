@@ -21,24 +21,29 @@ static NSURL *fc_asset(unsigned index, BOOL animated, BOOL *custom) {
     return nil;
 }
 
-static uint64_t fc_png_image(IGDiagnosticBridge*b, NSData *png){
+static uint64_t fc_prepared_png_image(IGDiagnosticBridge*b, NSData *png){
     if (!png.length) return 0;
     NSUInteger length=png.length;uint64_t bytes=RemoteArbCall(b.proc,malloc,length),data=0;if(!bytes)return 0;
     @try{if([b.proc remote_write:bytes from:png.bytes size:length])gr_call(b,remote_getClass(b.proc,"NSData"),"dataWithBytes:length:",@[GR_ARG(bytes),GR_ARG(length)],&data,8);}
     @finally{RemoteArbCall(b.proc,free,bytes);}
     return data?[b readOnMain:remote_getClass(b.proc,"UIImage") selector:"imageWithData:" argument:data]:0;
 }
+// Home Snow and Icon Shapes supply CGImages. The clock already has PNG data.
+static uint64_t fc_png_image(IGDiagnosticBridge *b, CGImageRef image, NSArray<NSNumber *> *tint) {
+    return fc_prepared_png_image(b, LaraClockPNG(image, tint));
+}
+
 static uint64_t fc_glyph(IGDiagnosticBridge *b, NSArray<NSData *> *pngs, double duration,
                          NSString **problem) {
     if (pngs.count == 1) {
         *problem = @"could not display the still image";
-        return fc_png_image(b, pngs.firstObject);
+        return fc_prepared_png_image(b, pngs.firstObject);
     }
     uint64_t frames = gt_array(b), image = 0, result = 0;
     if (!frames) { *problem = @"could not allocate frames"; return 0; }
     NSData *previous = nil;
     for (NSUInteger i = 0; i < pngs.count; i++) {
-        if (previous != pngs[i]) image = fc_png_image(b, pngs[i]);
+        if (previous != pngs[i]) image = fc_prepared_png_image(b, pngs[i]);
         if (!image || b.failed) {
             *problem = [NSString stringWithFormat:@"could not display frame %lu of %lu",
                         (unsigned long)i + 1, (unsigned long)pngs.count];
@@ -172,8 +177,8 @@ NSString *lara_flexclock(RemoteCall*proc,bool enabled,bool animated,double heigh
         if ([b send:digits selector:"count" a:0 b:0 c:0] != 10) return @"Anime Clock: incomplete digit set.";
         if (twelveHour) {
             periods = gt_array(b);
-            morning = fc_png_image(b, am);
-            uint64_t evening = fc_png_image(b, pm);
+            morning = fc_prepared_png_image(b, am);
+            uint64_t evening = fc_prepared_png_image(b, pm);
             if (!periods || !morning || !evening || b.failed) return @"Anime Clock: could not load AM/PM.";
             for (unsigned hour = 0; hour < 24; ++hour) {
                 [b send:periods selector:"addObject:" a:(hour < 12 ? morning : evening) b:0 c:0];

@@ -42,7 +42,8 @@ CGImageRef LaraClockTintImage(CGImageRef image, double red, double green, double
     return output;
 }
 
-static NSData *clockPNG(CGImageRef original, NSArray<NSNumber *> *tint) {
+NSData *LaraClockPNG(CGImageRef original, NSArray<NSNumber *> *tint) {
+    if (!original) return nil;
     CGImageRef image = tint ? LaraClockTintImage(original, tint[0].doubleValue,
                                                 tint[1].doubleValue, tint[2].doubleValue)
                             : CGImageRetain(original);
@@ -99,7 +100,7 @@ NSArray<NSData *> *LaraClockFrames(NSURL *url, BOOL animated, BOOL custom,
                 return nil;
             }
             if (!i) *aspect = (double)CGImageGetWidth(cg) / fmax(1, CGImageGetHeight(cg));
-            NSData *png = clockPNG(cg, tint);
+            NSData *png = LaraClockPNG(cg, tint);
             CGImageRelease(cg);
             if (!png) {
                 *problem = [NSString stringWithFormat:@"cannot prepare frame %u", index + 1];

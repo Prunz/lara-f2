@@ -23,7 +23,12 @@ XCODEBUILD_CMD=(
   -archivePath "$PWD/build/lara.xcarchive"
 )
 if command -v xcpretty >/dev/null 2>&1; then
-  "${XCODEBUILD_CMD[@]}" 2>&1 | tee "$XCODEBUILD_LOG" | xcpretty
+  "${XCODEBUILD_CMD[@]}" 2>&1 | tee "$XCODEBUILD_LOG" | xcpretty || {
+    status=$?
+    # xcpretty can omit compiler diagnostics from parallel builds.
+    grep -E -m 30 '(^| )(fatal )?error:' "$XCODEBUILD_LOG" >&2 || tail -n 30 "$XCODEBUILD_LOG" >&2
+    exit "$status"
+  }
 else
   "${XCODEBUILD_CMD[@]}" 2>&1 | tee "$XCODEBUILD_LOG"
 fi
